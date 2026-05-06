@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>貓咪情緒辨識</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg: #0d0f1a;
+      --card: #161928;
+      --border: #2a2f4a;
+      --accent: #7c6fff;
+      --accent2: #00d4aa;
+      --text: #e8eaf6;
+      --muted: #7b82a8;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, "Segoe UI", sans-serif;
+      min-height: 100svh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* ── Header ── */
+    header {
+      width: 100%;
+      padding: 16px 20px 12px;
+      background: linear-gradient(135deg, #1a1d35, #0d1020);
+      border-bottom: 1px solid var(--border);
+      text-align: center;
+    }
+    header h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: .5px; }
+    header h1 span { color: var(--accent); }
+    header p  { font-size: .75rem; color: var(--muted); margin-top: 2px; }
+
+    /* ── Video area ── */
+    .video-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 480px;
+      background: #000;
+      overflow: hidden;
+    }
+    video {
+      width: 100%;
+      display: block;
+      object-fit: cover;
+      aspect-ratio: 4/3;
+    }
+    canvas { display: none; }
+
+    /* scanning line animation */
+    .scan-line {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, var(--accent2), transparent);
+      animation: scan 2s linear infinite;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .scanning .scan-line { opacity: 1; }
+    @keyframes scan { 0%{top:0} 100%{top:100%} }
+
+    /* overlay boxes drawn by JS */
+    .overlay-canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+    }
+
+    /* ── Status bar ── */
+    .status-bar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      font-size: .8rem;
+    }
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #555;
+      flex-shrink: 0;
+      transition: background .3s;
+    }
+    .dot.ok   { background: var(--accent2); box-shadow: 0 0 6px var(--accent2); }
+    .dot.busy { background: #f9a825; box-shadow: 0 0 6px #f9a825; animation: pulse .8s infinite; }
+    .dot.err  { background: #ef5350; box-shadow: 0 0 6px #ef5350; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+    #status-text { flex: 1; color: var(--muted); }
+    #fps-badge {
+      font-size: .7rem;
+      background: var(--border);
+      padding: 2px 7px;
+      border-radius: 20px;
+      color: var(--accent2);
+    }
+
+    /* ── Controls ── */
+    .controls {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      gap: 10px;
+      padding: 12px 14px;
+    }
+    button {
+      flex: 1;
+      padding: 12px;
+      border: none;
+      border-radius: 12px;
+      font-size: .9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity .2s, transform .1s;
+    }
+    button:active { transform: scale(.96); opacity: .85; }
+    #btn-start {
+      background: linear-gradient(135deg, var(--accent), #5a4fcf);
+      color: #fff;
+    }
+    #btn-flip {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      flex: 0 0 auto;
+      padding: 12px 16px;
+    }
+
+    /* ── Result cards ── */
+    .results {
+      width: 100%;
+      max-width: 480px;
+      padding: 0 14px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .result-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      animation: fadeIn .3s ease;
+    }
+    @keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
+
+    .result-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .cat-label { font-size: .8rem; color: var(--muted); }
+    .yolo-conf { font-size: .7rem; background: var(--border); padding: 2px 7px; border-radius: 10px; }
+
+    .emotion-name {
+      font-size: 1.4rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .emotion-bar-wrap { background: #1f2340; border-radius: 6px; overflow: hidden; height: 8px; }
+    .emotion-bar {
+      height: 100%;
+      border-radius: 6px;
+      transition: width .4s ease;
+    }
+    .conf-text { font-size: .75rem; color: var(--muted); margin-top: 4px; }
+
+    /* emotion colours */
+    .c-angry          { color: #ff5252; }
+    .c-attentive      { color: #ffa726; }
+    .c-relaxed        { color: #66bb6a; }
+    .c-sad            { color: #42a5f5; }
+    .c-uncomfortable  { color: #ab47bc; }
+    .c-noclear        { color: #78909c; }
+
+    .b-angry         { background: #ff5252; }
+    .b-attentive     { background: #ffa726; }
+    .b-relaxed       { background: #66bb6a; }
+    .b-sad           { background: #42a5f5; }
+    .b-uncomfortable { background: #ab47bc; }
+    .b-noclear       { background: #78909c; }
+
+    .no-cat {
+      text-align: center;
+      color: var(--muted);
+      font-size: .9rem;
+      padding: 20px 0;
+    }
+
+    /* ── Settings panel ── */
+    .settings {
+      width: 100%;
+      max-width: 480px;
+      padding: 0 14px 10px;
+    }
+    .settings label {
+      font-size: .78rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+    input[type=range] { width: 100%; accent-color: var(--accent); }
+
+    footer {
+      width: 100%;
+      max-width: 480px;
+      text-align: center;
+      font-size: .7rem;
+      color: var(--border);
+      padding: 10px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🐱 貓咪情緒<span>辨識</span></h1>
+  <p>Cat Emotion Real-Time Detection</p>
+</header>
+
+<!-- Video -->
+<div class="video-wrap" id="video-wrap">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="capture-canvas"></canvas>
+  <canvas id="overlay-canvas" class="overlay-canvas"></canvas>
+  <div class="scan-line" id="scan-line"></div>
+</div>
+
+<!-- Status -->
+<div class="status-bar">
+  <div class="dot" id="dot"></div>
+  <span id="status-text">點擊「開始辨識」啟動鏡頭</span>
+  <span id="fps-badge">-- FPS</span>
+</div>
+
+<!-- Controls -->
+<div class="controls">
+  <button id="btn-start" onclick="toggleDetection()">▶ 開始辨識</button>
+  <button id="btn-flip" onclick="flipCamera()" title="切換鏡頭">🔄</button>
+</div>
+
+<!-- Interval slider -->
+<div class="settings">
+  <label>
+    <span>辨識間隔</span>
+    <span id="interval-val">500ms</span>
+  </label>
+  <input type="range" id="interval-slider" min="200" max="2000" step="100" value="500"
+    oninput="updateInterval(this.value)" />
+</div>
+
+<!-- Results -->
+<div class="results" id="results">
+  <div class="no-cat" id="placeholder">等待鏡頭啟動...</div>
+</div>
+
+<footer>Cat Emotion API · RTX 5060 Ti · YOLOv8 + MobileNetV3</footer>
+
+<script>
+  // ── Config ──────────────────────────────────────────────────────────
+  // window.location.origin 自動適配：
+  //   直連（192.168.1.115:8000）→ http://192.168.1.115:8000
+  //   cloudflare 隧道（https://xxx.trycloudflare.com）→ https://xxx.trycloudflare.com
+  const API_BASE = window.location.origin;
+  let intervalMs  = 500;
+  let running     = false;
+  let timerHandle = null;
+  let facingMode  = "environment";  // 預設後鏡頭（對準貓咪）
+  let stream      = null;
+  let lastT       = 0;
+
+  const video     = document.getElementById("video");
+  const capCanvas = document.getElementById("capture-canvas");
+  const capCtx    = capCanvas.getContext("2d");
+  const ovCanvas  = document.getElementById("overlay-canvas");
+  const ovCtx     = ovCanvas.getContext("2d");
+  const dot       = document.getElementById("dot");
+  const statusTxt = document.getElementById("status-text");
+  const fpsBadge  = document.getElementById("fps-badge");
+  const results   = document.getElementById("results");
+  const vWrap     = document.getElementById("video-wrap");
+  const scanLine  = document.getElementById("scan-line");
+
+  // ── Emotion style helpers ────────────────────────────────────────────
+  const EMOTION_KEY = {
+    "angry":                       "angry",
+    "attentive":                   "attentive",
+    "relaxed":                     "relaxed",
+    "sad":                         "sad",
+    "uncomfortable":               "uncomfortable",
+    "no clear emotion recognizable": "noclear",
+  };
+  const EMOJI = {
+    angry:"😾", attentive:"👀", relaxed:"😸", sad:"😿", uncomfortable:"😣", noclear:"🐱"
+  };
+
+  function emotionKey(name) { return EMOTION_KEY[name] || "noclear"; }
+
+  // ── Start camera ─────────────────────────────────────────────────────
+  async function startCamera() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      video.srcObject = stream;
+      await video.play();
+      setStatus("ok", "鏡頭已啟動，辨識中...");
+    } catch(e) {
+      setStatus("err", "無法存取鏡頭：" + e.message);
+    }
+  }
+
+  // ── Toggle detection ─────────────────────────────────────────────────
+  async function toggleDetection() {
+    const btn = document.getElementById("btn-start");
+    if (!running) {
+      running = true;
+      btn.textContent = "⏹ 停止";
+      btn.style.background = "linear-gradient(135deg,#e53935,#b71c1c)";
+      vWrap.classList.add("scanning");
+      await startCamera();
+      scheduleNext();
+    } else {
+      running = false;
+      btn.textContent = "▶ 開始辨識";
+      btn.style.background = "";
+      vWrap.classList.remove("scanning");
+      clearTimeout(timerHandle);
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      setStatus("", "已停止");
+      ovCtx.clearRect(0, 0, ovCanvas.width, ovCanvas.height);
+      results.innerHTML = `<div class="no-cat">按「開始辨識」重新啟動</div>`;
+    }
+  }
+
+  // ── Flip camera ──────────────────────────────────────────────────────
+  async function flipCamera() {
+    facingMode = facingMode === "environment" ? "user" : "environment";
+    if (running) await startCamera();
+  }
+
+  // ── Interval update ──────────────────────────────────────────────────
+  function updateInterval(v) {
+    intervalMs = parseInt(v);
+    document.getElementById("interval-val").textContent = v + "ms";
+  }
+
+  // ── Capture & send ───────────────────────────────────────────────────
+  function scheduleNext() {
+    if (!running) return;
+    timerHandle = setTimeout(async () => {
+      await detect();
+      scheduleNext();
+    }, intervalMs);
+  }
+
+  async function detect() {
+    if (video.readyState < 2) return;
+
+    // resize overlay canvas to match displayed video
+    const { clientWidth: vw, clientHeight: vh } = video;
+    ovCanvas.width  = vw;
+    ovCanvas.height = vh;
+
+    // capture frame
+    capCanvas.width  = video.videoWidth  || 640;
+    capCanvas.height = video.videoHeight || 480;
+    capCtx.drawImage(video, 0, 0);
+    const b64 = capCanvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+
+    setStatus("busy", "辨識中...");
+    try {
+      const t0  = performance.now();
+      const res = await fetch(`${API_BASE}/predict_frame`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_base64: b64 }),
+      });
+      const elapsed = performance.now() - t0;
+
+      // FPS
+      const now = performance.now();
+      if (lastT) fpsBadge.textContent = (1000 / (now - lastT)).toFixed(1) + " FPS";
+      lastT = now;
+
+      if (!res.ok) { setStatus("err", "API 錯誤 " + res.status); return; }
+      const data = await res.json();
+
+      setStatus("ok", `推論 ${data.inference_ms.toFixed(0)}ms | 共 ${data.total_cats} 隻貓`);
+      renderResults(data);
+      drawOverlay(data, capCanvas.width, capCanvas.height, vw, vh);
+    } catch(e) {
+      setStatus("err", "連線失敗，請確認同在 WiFi");
+    }
+  }
+
+  // ── Render result cards ──────────────────────────────────────────────
+  function renderResults(data) {
+    if (!data.cats || data.cats.length === 0) {
+      results.innerHTML = `<div class="no-cat">🔍 未偵測到貓咪</div>`;
+      return;
+    }
+    results.innerHTML = data.cats.map(cat => {
+      const ek   = emotionKey(cat.emotion);
+      const pct  = Math.round(cat.confidence * 100);
+      const emoji = EMOJI[ek] || "🐱";
+      return `
+        <div class="result-card">
+          <div class="result-header">
+            <span class="cat-label">貓咪 #${cat.cat_id}</span>
+            <span class="yolo-conf">YOLO ${Math.round(cat.yolo_conf*100)}%</span>
+          </div>
+          <div class="emotion-name c-${ek}">${emoji} ${cat.emotion}</div>
+          <div class="emotion-bar-wrap">
+            <div class="emotion-bar b-${ek}" style="width:${pct}%"></div>
+          </div>
+          <div class="conf-text">信心度 ${pct}%</div>
+        </div>`;
+    }).join("");
+  }
+
+  // ── Draw overlay boxes on video ──────────────────────────────────────
+  function drawOverlay(data, imgW, imgH, dispW, dispH) {
+    ovCtx.clearRect(0, 0, dispW, dispH);
+    if (!data.cats || data.cats.length === 0) return;
+
+    const sx = dispW / imgW;
+    const sy = dispH / imgH;
+    const COLORS = {
+      angry:"#ff5252", attentive:"#ffa726", relaxed:"#66bb6a",
+      sad:"#42a5f5", uncomfortable:"#ab47bc", noclear:"#78909c"
+    };
+
+    data.cats.forEach(cat => {
+      const [x1,y1,x2,y2] = cat.bbox;
+      const ek    = emotionKey(cat.emotion);
+      const color = COLORS[ek] || "#aaa";
+      const rx1 = x1*sx, ry1 = y1*sy, rw = (x2-x1)*sx, rh = (y2-y1)*sy;
+
+      // box
+      ovCtx.strokeStyle = color;
+      ovCtx.lineWidth   = 2.5;
+      ovCtx.strokeRect(rx1, ry1, rw, rh);
+
+      // label bg
+      const label = `#${cat.cat_id} ${cat.emotion} ${Math.round(cat.confidence*100)}%`;
+      ovCtx.font = "bold 13px sans-serif";
+      const tw = ovCtx.measureText(label).width;
+      ovCtx.fillStyle = color;
+      ovCtx.fillRect(rx1, ry1 - 22, tw + 10, 22);
+
+      // label text
+      ovCtx.fillStyle = "#fff";
+      ovCtx.fillText(label, rx1 + 5, ry1 - 6);
+    });
+  }
+
+  // ── Status helper ────────────────────────────────────────────────────
+  function setStatus(type, msg) {
+    dot.className  = "dot " + type;
+    statusTxt.textContent = msg;
+  }
+
+  // ── Check API on load ────────────────────────────────────────────────
+  (async () => {
+    try {
+      const r = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(3000) });
+      const d = await r.json();
+      if (d.status === "ok") setStatus("ok", "API 連線成功，模型已就緒");
+      else setStatus("err", "API 未就緒");
+    } catch {
+      setStatus("err", `無法連線到 API（${API_BASE}）`);
+    }
+  })();
+</script>
+</body>
+</html>

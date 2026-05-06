@@ -1,0 +1,6 @@
+angry
+attentive
+no clear emotion recognizable
+relaxed
+sad
+uncomfortable
